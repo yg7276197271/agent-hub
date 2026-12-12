@@ -1,20 +1,25 @@
 # Agent Hub
 
-Seven small LangGraph agents behind one Streamlit app:
+Seven small LangGraph agents behind one Streamlit app. Each one is a pattern from the course notebooks, running as a small public demo with usage limits.
 
-| Page | What it does |
-| --- | --- |
-| RAG PDF Chat | Upload one PDF (max 5 MB, 60 pages) and ask about it |
-| Tools Chat | Web search, stock price, calculator |
-| MCP Math Demo | Math tools served over the Model Context Protocol (stdio) |
-| Essay Reviewer | Three reviewers grade an essay in parallel, then one verdict (ported from `5_UPSC_essay_workflow`) |
-| Review Reply | Routes a customer review by sentiment, diagnoses negatives, drafts a reply (from `7_review_reply_workflow`) |
-| Post Writer | A writer and a critic loop up to 3 rounds on a short post (from `8_X_post_generator`) |
-| Approval Chat | A practice stock desk: the graph pauses for your Approve or Decline before a simulated order, nothing is bought (from `chatbot_with_hitl.py`) |
+| # | Page | What it does | LangGraph idea | Saved between visits |
+| --- | --- | --- | --- | --- |
+| 1 | RAG PDF Chat | Upload one PDF (max 5 MB, 60 pages) and ask about it | Retrieval as a tool (FAISS) | Chat and notes |
+| 2 | Tools Chat | Web search, stock price, calculator | Tool calling (ToolNode) | Chat and notes |
+| 3 | MCP Math Demo | Math tools served over the Model Context Protocol (stdio) | MCP tools | Chat and notes |
+| 4 | Essay Reviewer | Three reviewers grade an essay in parallel, then one verdict (from `5_UPSC_essay_workflow`) | Parallel branches | No |
+| 5 | Review Reply | Routes a customer review by sentiment, diagnoses negatives, drafts a reply (from `7_review_reply_workflow`) | Conditional routing | No |
+| 6 | Post Writer | A writer and a critic loop up to 3 rounds on a short post (from `8_X_post_generator`) | Evaluate-and-improve loop | No |
+| 7 | Approval Chat | A practice stock desk: the graph pauses for your Approve or Decline before a simulated order, nothing is bought (from `chatbot_with_hitl.py`) | Human in the loop (`interrupt`) | Chat, and a pending approval |
 
-Essay Reviewer, Review Reply and Post Writer are one-shot workflows, not chats: nothing is saved, and each run counts like one message against the same limits (`core/workflow.py`).
+Pages 4 to 6 are one-shot workflows, not chats: nothing is saved, and each run counts like one message against the same limits (`core/workflow.py`).
 
-Each visitor's chat and PDF are private. By default chats live only in memory. If `DATABASE_URL` is set, chats (short-term memory) and short facts the visitor shares (long-term notes, which they can view and delete) are saved in Postgres for a limited time, tied to an anonymous id in the browser's local storage. Every message passes one guard (`core/guard.py`) that enforces input length, a per-visit and a daily message cap, and step limits. Tools are read-only and come from an allowlist (`core/tools_registry.py`).
+## How it behaves
+
+- **Private per visitor.** Each visitor's chat and PDF are separate from everyone else's.
+- **Memory (optional).** By default chats live only in memory. If `DATABASE_URL` is set, chats (short-term memory, via a LangGraph checkpointer) and short facts the visitor shares (long-term notes, which they can view and delete) are saved in Postgres for a limited time (chats 30 days, notes 90). They are tied to an anonymous id kept in the browser's local storage, so a different browser starts fresh. A chat paused on an approval is saved too, so a reload keeps the Approve card.
+- **One guard.** Every message or run passes `core/guard.py`, which enforces input length, a per-visit and a daily message cap, and step limits. Resuming a paused approval is not counted again.
+- **Safe tools.** Tools come from a read-only allowlist (`core/tools_registry.py`). The one exception is the Approval Chat's `purchase_stock`: it only simulates an order and cannot return without the visitor's yes.
 
 ## Run locally
 
@@ -25,7 +30,7 @@ copy .streamlit\secrets.toml.example .streamlit\secrets.toml   # then add your k
 .venv\Scripts\python -m streamlit run app.py
 ```
 
-Tests (no network or API key needed): `pip install -r requirements-dev.txt` then `pytest`.
+Tests (no network or API key needed; the model is faked): `pip install -r requirements-dev.txt` then `pytest`. About 40 tests cover the guard, PDF limits, tools, memory, the workflows and the approval pause.
 
 ## Layout
 
@@ -33,7 +38,7 @@ Tests (no network or API key needed): `pip install -r requirements-dev.txt` then
 app.py            home page
 pages/            Streamlit screens, one per agent (UI only)
 agents/<name>/    LangGraph graphs and tools (no Streamlit imports)
-core/             settings, guard, session, tool allowlist, tracing
+core/             settings, guard, workflow runner, session, memory, persistence, tool allowlist, tracing
 tests/
 ```
 
@@ -47,7 +52,7 @@ Never commit `.env` or `.streamlit/secrets.toml` (both are git-ignored).
 
 ## Deploying
 
-See the architecture spine and runbook that accompany this repo. Before the link is shared publicly, use a dedicated OpenAI project key with a hard monthly spend limit.
+Runs on Streamlit Community Cloud (free) with a Neon Postgres database. Put the keys in the app's Secrets box, not in the repo. See the architecture spine and runbook that accompany this repo. Before the link is shared publicly, use a dedicated OpenAI project key with a hard monthly spend limit.
 
 ## Local Postgres
 
