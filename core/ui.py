@@ -82,7 +82,8 @@ def render_chat(*, agent: str, graph, mode: str, placeholder: str) -> None:
                     else:
                         box["status"].update(label=label, state="running")
                 else:
-                    yield payload
+                    # Plain dollar amounts must not be read as LaTeX by st.markdown.
+                    yield payload.replace("$", "\\$")
 
         answer = st.write_stream(answer_chunks())
         if box["status"] is not None:
