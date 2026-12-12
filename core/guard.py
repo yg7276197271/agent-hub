@@ -163,6 +163,7 @@ def run_turn(
     thread_id: str,
     text: str,
     mode: str = "stream",
+    visitor_id: str | None = None,
     settings: Settings | None = None,
     guard: Guard | None = None,
 ) -> Iterator[Event]:
@@ -170,7 +171,7 @@ def run_turn(
     s = settings or get_settings()
     (guard or get_guard()).check_message(session_id, text)
     config = {
-        "configurable": {"thread_id": thread_id},
+        "configurable": {"thread_id": thread_id, "visitor_id": visitor_id},
         "recursion_limit": s.recursion_limit,
         "run_name": f"hub_{agent}_turn",
         "tags": [agent],

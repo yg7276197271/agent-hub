@@ -29,6 +29,17 @@ def _fallback_tools() -> list[BaseTool]:
     return [StructuredTool.from_function(fn, name=fn.__name__, description=fn.__doc__) for fn in math_ops.ALL]
 
 
+def _sync(tool: BaseTool) -> BaseTool:
+    """MCP tools are async-only. A sync wrapper lets the graph use the (sync) Postgres saver."""
+
+    def call(**kwargs):
+        return run_async(tool.ainvoke(kwargs), timeout=45)
+
+    return StructuredTool(
+        name=tool.name, description=tool.description, args_schema=tool.args_schema, func=call
+    )
+
+
 def load_math_tools() -> tuple[list[BaseTool], str]:
     """Start the local MCP server over stdio. Falls back to in-process tools if the host refuses.
 
@@ -38,11 +49,10 @@ def load_math_tools() -> tuple[list[BaseTool], str]:
         client = MultiServerMCPClient(
             {"arith": {"transport": "stdio", "command": sys.executable, "args": [str(SERVER)]}}
         )
-        tools = run_async(client.get_tools(), timeout=45)
-        if tools:
-            transport = "stdio"
-        else:
+        tools = [_sync(t) for t in run_async(client.get_tools(), timeout=45)]
+        if not tools:
             raise RuntimeError("no tools returned")
+        transport = "stdio"
     except Exception as exc:
         logger.warning("MCP stdio server unavailable (%s); using in-process tools", type(exc).__name__)
         tools, transport = _fallback_tools(), "in-process"
@@ -53,4 +63,4 @@ def load_math_tools() -> tuple[list[BaseTool], str]:
 
 def build_graph(settings: Settings, tools: list[BaseTool] | None = None):
     names = [t.name for t in tools] if tools else SPEC["tools"]
-    return build_react_graph(settings, get_tools(*names), SYSTEM_PROMPT, is_async=True)
+    return build_react_graph(settings, get_tools(*names), SYSTEM_PROMPT)

@@ -1,21 +1,32 @@
-"""The one tool-calling graph shape every agent uses: chat node <-> tool node."""
+"""The one tool-calling graph shape every agent uses: chat node <-> tool node, plus an optional
+step that saves long-term notes after the answer."""
 from __future__ import annotations
 
+import logging
 from typing import Annotated, TypedDict
 
-from langchain_core.messages import BaseMessage, SystemMessage
+from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage, trim_messages
+from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import BaseTool
 from langchain_openai import ChatOpenAI
-from langgraph.graph import START, StateGraph
+from langgraph.graph import END, START, StateGraph
 from langgraph.graph.message import add_messages
 from langgraph.prebuilt import ToolNode, tools_condition
+from langgraph.store.base import BaseStore
 
+from core import memory
 from core.config import Settings
-from core.persistence import get_checkpointer
+from core.persistence import get_checkpointer, get_store
+
+logger = logging.getLogger("hub.graph")
 
 
 class ChatState(TypedDict):
     messages: Annotated[list[BaseMessage], add_messages]
+
+
+def _visitor(config: RunnableConfig | None) -> str | None:
+    return ((config or {}).get("configurable") or {}).get("visitor_id")
 
 
 def build_react_graph(
@@ -25,27 +36,66 @@ def build_react_graph(
     *,
     is_async: bool = False,
 ):
-    llm = ChatOpenAI(
-        model=settings.model,
-        api_key=settings.openai_api_key,
-        max_tokens=settings.max_tokens,
-    ).bind_tools(tools)
-    system = SystemMessage(content=system_prompt)
+    def make_llm(**kw) -> ChatOpenAI:
+        return ChatOpenAI(model=settings.model, api_key=settings.openai_api_key, **kw)
+
+    llm = make_llm(max_tokens=settings.max_tokens).bind_tools(tools)
+    use_memory = settings.memory_enabled
+    # "nostream" keeps this helper call out of the visible answer stream.
+    extractor = (
+        make_llm(max_tokens=200).with_structured_output(memory.Facts).with_config(tags=["nostream"])
+        if use_memory
+        else None
+    )
+
+    def prompt_for(state: ChatState, config: RunnableConfig, store: BaseStore) -> list[BaseMessage]:
+        notes = ""
+        visitor = _visitor(config)
+        if use_memory and visitor:
+            try:
+                notes = memory.notes_for_prompt(store, visitor)
+            except Exception as exc:
+                logger.warning("could not read notes (%s)", type(exc).__name__)
+        window = trim_messages(
+            state["messages"],
+            max_tokens=settings.history_window,
+            token_counter=len,
+            strategy="last",
+            start_on="human",
+            include_system=False,
+        )
+        return [SystemMessage(content=system_prompt + notes), *window]
 
     if is_async:
 
-        async def chat_node(state: ChatState):
-            return {"messages": [await llm.ainvoke([system, *state["messages"]])]}
+        async def chat_node(state: ChatState, config: RunnableConfig, store: BaseStore):
+            return {"messages": [await llm.ainvoke(prompt_for(state, config, store))]}
 
     else:
 
-        def chat_node(state: ChatState):
-            return {"messages": [llm.invoke([system, *state["messages"]])]}
+        def chat_node(state: ChatState, config: RunnableConfig, store: BaseStore):
+            return {"messages": [llm.invoke(prompt_for(state, config, store))]}
+
+    def remember_node(state: ChatState, config: RunnableConfig, store: BaseStore):
+        visitor = _visitor(config)
+        last = next((m for m in reversed(state["messages"]) if isinstance(m, HumanMessage)), None)
+        if visitor and last is not None and isinstance(last.content, str):
+            try:
+                facts = memory.extract_facts(extractor, last.content)
+                memory.save_facts(store, visitor, facts, settings)
+            except Exception as exc:  # memory must never break an answer
+                logger.warning("could not save notes (%s)", type(exc).__name__)
+        return {}
 
     graph = StateGraph(ChatState)
     graph.add_node("chat_node", chat_node)
     graph.add_node("tools", ToolNode(tools))
     graph.add_edge(START, "chat_node")
-    graph.add_conditional_edges("chat_node", tools_condition)
+    if use_memory:
+        graph.add_node("remember", remember_node)
+        graph.add_conditional_edges("chat_node", tools_condition, {"tools": "tools", END: "remember"})
+        graph.add_edge("remember", END)
+    else:
+        graph.add_conditional_edges("chat_node", tools_condition)
     graph.add_edge("tools", "chat_node")
-    return graph.compile(checkpointer=get_checkpointer())
+    return graph.compile(checkpointer=get_checkpointer(), store=get_store())

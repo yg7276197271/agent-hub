@@ -53,9 +53,27 @@ class Settings:
     stock_cache_seconds: int = 600
     stock_daily_cap: int = 20
 
+    # Persistence and long-term memory (AD-12). Off unless a database address is configured.
+    database_url: str = field(default="", repr=False)
+    memory_override: bool = False
+    max_memories: int = 20
+    max_memory_chars: int = 200
+    max_thread_messages: int = 100
+    history_window: int = 20
+    chat_retention_days: int = 30
+    memory_retention_days: int = 90
+
     @property
     def tracing_enabled(self) -> bool:
         return bool(self.langchain_api_key)
+
+    @property
+    def persistence_enabled(self) -> bool:
+        return bool(self.database_url)
+
+    @property
+    def memory_enabled(self) -> bool:
+        return self.persistence_enabled or self.memory_override
 
 
 @lru_cache(maxsize=1)
@@ -69,4 +87,6 @@ def get_settings() -> Settings:
         max_messages_per_session=_number("HUB_MAX_MESSAGES_PER_SESSION", 20),
         max_messages_per_day=_number("HUB_MAX_MESSAGES_PER_DAY", 300),
         stock_daily_cap=_number("HUB_STOCK_DAILY_CAP", 20),
+        database_url=_secret("DATABASE_URL"),
+        memory_override=os.environ.get("HUB_MEMORY", "") == "1",
     )

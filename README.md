@@ -8,7 +8,7 @@ Three small LangGraph agents behind one Streamlit app:
 | Tools Chat | Web search, stock price, calculator |
 | MCP Math Demo | Math tools served over the Model Context Protocol (stdio) |
 
-Each visitor's chat and PDF are private to their browser session and kept only in memory. Every message passes one guard (`core/guard.py`) that enforces input length, a per-visit and a daily message cap, and step limits. Tools are read-only and come from an allowlist (`core/tools_registry.py`).
+Each visitor's chat and PDF are private. By default chats live only in memory. If `DATABASE_URL` is set, chats (short-term memory) and short facts the visitor shares (long-term notes, which they can view and delete) are saved in Postgres for a limited time, tied to an anonymous browser cookie. Every message passes one guard (`core/guard.py`) that enforces input length, a per-visit and a daily message cap, and step limits. Tools are read-only and come from an allowlist (`core/tools_registry.py`).
 
 ## Run locally
 
@@ -35,10 +35,14 @@ Layer rule: `pages` -> `agents` -> `core`; `core` never imports the layers above
 
 ## Settings
 
-Keys are read only in `core/config.py` from Streamlit secrets or environment variables: `OPENAI_API_KEY`, `ALPHA_VANTAGE_API_KEY`, optional `LANGCHAIN_API_KEY` (LangSmith project "Agent Hub"). Limits can be overridden with `HUB_MAX_MESSAGES_PER_SESSION`, `HUB_MAX_MESSAGES_PER_DAY`, `HUB_MAX_INPUT_CHARS`, `HUB_STOCK_DAILY_CAP`.
+Keys are read only in `core/config.py` from Streamlit secrets or environment variables: `OPENAI_API_KEY`, `ALPHA_VANTAGE_API_KEY`, optional `DATABASE_URL` (Postgres; enables saved chats and notes), optional `LANGCHAIN_API_KEY` (LangSmith project "Agent Hub"). Limits can be overridden with `HUB_MAX_MESSAGES_PER_SESSION`, `HUB_MAX_MESSAGES_PER_DAY`, `HUB_MAX_INPUT_CHARS`, `HUB_STOCK_DAILY_CAP`.
 
 Never commit `.env` or `.streamlit/secrets.toml` (both are git-ignored).
 
 ## Deploying
 
 See the architecture spine and runbook that accompany this repo. Before the link is shared publicly, use a dedicated OpenAI project key with a hard monthly spend limit.
+
+## Local Postgres
+
+Use any Postgres 16, for example the Docker one from the course notebooks (port 5442). Create a database and set `DATABASE_URL=postgresql://user:pass@localhost:5442/agent_hub` in `.env`. Integration test: set `TEST_DATABASE_URL` to a disposable database and run `pytest`.

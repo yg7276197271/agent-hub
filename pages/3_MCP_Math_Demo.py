@@ -23,4 +23,4 @@ else:
 st.write("Ask for arithmetic, such as *multiply 1234 by 5678*. The tool calls are listed under each answer.")
 
 ui.sidebar_info("mcp_math", settings)
-ui.render_chat(agent="mcp_math", graph=graph, mode="async", placeholder="Try: What is 2 to the power 10?")
+ui.render_chat(agent="mcp_math", graph=graph, mode="stream", placeholder="Try: What is 2 to the power 10?")
