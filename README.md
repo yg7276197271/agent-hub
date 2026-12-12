@@ -1,12 +1,17 @@
 # Agent Hub
 
-Three small LangGraph agents behind one Streamlit app:
+Six small LangGraph agents behind one Streamlit app:
 
 | Page | What it does |
 | --- | --- |
 | RAG PDF Chat | Upload one PDF (max 5 MB, 60 pages) and ask about it |
 | Tools Chat | Web search, stock price, calculator |
 | MCP Math Demo | Math tools served over the Model Context Protocol (stdio) |
+| Essay Reviewer | Three reviewers grade an essay in parallel, then one verdict (ported from `5_UPSC_essay_workflow`) |
+| Review Reply | Routes a customer review by sentiment, diagnoses negatives, drafts a reply (from `7_review_reply_workflow`) |
+| Post Writer | A writer and a critic loop up to 3 rounds on a short post (from `8_X_post_generator`) |
+
+The last three are one-shot workflows, not chats: nothing is saved, and each run counts like one message against the same limits (`core/workflow.py`).
 
 Each visitor's chat and PDF are private. By default chats live only in memory. If `DATABASE_URL` is set, chats (short-term memory) and short facts the visitor shares (long-term notes, which they can view and delete) are saved in Postgres for a limited time, tied to an anonymous id in the browser's local storage. Every message passes one guard (`core/guard.py`) that enforces input length, a per-visit and a daily message cap, and step limits. Tools are read-only and come from an allowlist (`core/tools_registry.py`).
 

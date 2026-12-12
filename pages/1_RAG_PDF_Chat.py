@@ -10,11 +10,6 @@ st.set_page_config(page_title="RAG PDF Chat", page_icon="📄")
 settings = ui.bootstrap()
 
 
-@st.cache_resource
-def _graph():
-    return build_graph(settings)
-
-
 st.title("📄 RAG PDF Chat")
 st.caption("Upload one PDF (max 5 MB, 60 pages) and ask questions about it.")
 
@@ -39,4 +34,4 @@ else:
     status.info("No PDF indexed yet.")
 
 ui.sidebar_info("rag", settings)
-ui.render_chat(agent="rag", graph=_graph(), mode="stream", placeholder="Ask about your PDF")
+ui.render_chat(agent="rag", graph=ui.cached_graph("rag", build_graph), mode="stream", placeholder="Ask about your PDF")

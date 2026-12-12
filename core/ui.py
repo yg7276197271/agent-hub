@@ -7,6 +7,7 @@ from langchain_core.messages import AIMessage, HumanMessage
 from core import memory, persistence
 from core.config import Settings, get_settings
 from core.guard import GuardError, get_guard, run_turn
+from core.workflow import merge_update, run_workflow
 from core.session import (
     clear_chat,
     history,
@@ -21,6 +22,16 @@ from core.tracing import setup_tracing
 SLEEP_NOTE = (
     "Free hosting sleeps when idle, so the first visit after a quiet spell can take about 30 seconds."
 )
+
+
+@st.cache_resource
+def cached_graph(agent: str, _build):
+    """One compiled graph per agent for the life of the server.
+
+    Keyed by `agent`: Streamlit keys cached functions by their code, so pages that each define the
+    same-looking `_graph()` would otherwise share one cached graph (the first page visited wins).
+    """
+    return _build(get_settings())
 
 
 def bootstrap() -> Settings:
@@ -153,3 +164,50 @@ def render_chat(*, agent: str, graph, mode: str, placeholder: str) -> None:
             box["status"].update(label="✅ Tools finished", state="complete", expanded=False)
 
     messages.append({"role": "assistant", "content": answer, "tools": tools_used})
+
+
+def workflow_sidebar(settings: Settings) -> None:
+    """Sidebar for the one-shot workflow pages: no chat history, nothing is stored."""
+    left = get_guard().remaining(session_id())
+    st.sidebar.caption(f"Runs left this visit: **{left}** of {settings.max_messages_per_session}")
+    st.sidebar.caption(
+        "Your text is sent to OpenAI to get the result. Nothing is stored after your visit. "
+        f"Each run counts like one chat message. Input is limited to {settings.max_input_chars:,} characters."
+    )
+    st.sidebar.caption(SLEEP_NOTE)
+
+
+def _show(text: str) -> str:
+    return str(text).replace("$", "\\$")  # plain dollar amounts must not render as LaTeX
+
+
+def run_workflow_ui(graph, *, agent: str, guard_text: str, inputs: dict, step_labels: dict, settings: Settings) -> None:
+    """Run a one-shot graph, show each step as it finishes, and keep the result for reruns.
+
+    `step_labels` maps a node name to a function that turns that node's output into one line.
+    """
+    key = f"_hub_wf_{agent}"
+    try:
+        updates = run_workflow(
+            graph, agent=agent, session_id=session_id(), guard_text=guard_text, inputs=inputs, settings=settings
+        )
+    except GuardError as refusal:
+        st.warning(refusal.message)
+        return
+    result: dict = {}
+    with st.status("Working…", expanded=True) as status:
+        for node, update in updates:
+            if node == "error":
+                status.update(label="Stopped", state="error")
+                st.warning(update["message"])
+                return
+            merge_update(result, update)
+            label = step_labels.get(node)
+            if label:
+                st.markdown(_show(label(update)))
+        status.update(label="Done", state="complete", expanded=False)
+    st.session_state[key] = result
+
+
+def last_result(agent: str) -> dict | None:
+    return st.session_state.get(f"_hub_wf_{agent}")

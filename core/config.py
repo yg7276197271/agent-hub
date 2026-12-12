@@ -42,6 +42,7 @@ class Settings:
     max_messages_per_day: int = 300
     max_tokens: int = 600
     recursion_limit: int = 12
+    max_post_rounds: int = 3  # the post writer's critic loop (the notebook allowed 5)
 
     # PDF limits (AD-7)
     max_pdf_bytes: int = 5 * 1024 * 1024
