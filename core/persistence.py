@@ -35,9 +35,9 @@ def _connect_postgres(url: str):
         open=False,
         max_lifetime=600,  # idle hosted databases drop old connections
         check=ConnectionPool.check_connection,
-        kwargs={"autocommit": True, "prepare_threshold": 0, "row_factory": dict_row},
+        kwargs={"autocommit": True, "prepare_threshold": 0, "row_factory": dict_row, "connect_timeout": 10},
     )
-    pool.open(wait=True, timeout=30)
+    pool.open(wait=True, timeout=15)  # a sleeping Neon database wakes in a few seconds
     saver = PostgresSaver(pool)
     saver.setup()
     store = PostgresStore(pool)
