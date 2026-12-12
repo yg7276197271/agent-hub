@@ -1,0 +1,72 @@
+"""Typed settings. The only module that reads secrets or the environment (AD-5)."""
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+from functools import lru_cache
+
+from dotenv import load_dotenv
+
+
+def _secret(name: str) -> str:
+    try:
+        import streamlit as st
+
+        if name in st.secrets:
+            return str(st.secrets[name])
+    except Exception:  # no secrets file, or not running under Streamlit
+        pass
+    return os.environ.get(name, "")
+
+
+def _number(name: str, default: int) -> int:
+    raw = os.environ.get(name, "")
+    try:
+        return int(raw) if raw else default
+    except ValueError:
+        return default
+
+
+@dataclass(frozen=True)
+class Settings:
+    openai_api_key: str = field(default="", repr=False)
+    alpha_vantage_api_key: str = field(default="", repr=False)
+    langchain_api_key: str = field(default="", repr=False)
+
+    model: str = "gpt-4o-mini"
+    embedding_model: str = "text-embedding-3-small"
+
+    # Guard limits (AD-4). Starting defaults, override with HUB_* variables.
+    max_input_chars: int = 4000
+    max_messages_per_session: int = 20
+    max_messages_per_day: int = 300
+    max_tokens: int = 600
+    recursion_limit: int = 12
+
+    # PDF limits (AD-7)
+    max_pdf_bytes: int = 5 * 1024 * 1024
+    max_pdf_pages: int = 60
+    max_pdf_uploads_per_session: int = 3
+    max_rag_sessions: int = 20
+
+    # Stock tool (AD-8). Check the provider's current free quota before raising.
+    stock_cache_seconds: int = 600
+    stock_daily_cap: int = 20
+
+    @property
+    def tracing_enabled(self) -> bool:
+        return bool(self.langchain_api_key)
+
+
+@lru_cache(maxsize=1)
+def get_settings() -> Settings:
+    load_dotenv()
+    return Settings(
+        openai_api_key=_secret("OPENAI_API_KEY"),
+        alpha_vantage_api_key=_secret("ALPHA_VANTAGE_API_KEY"),
+        langchain_api_key=_secret("LANGCHAIN_API_KEY"),
+        max_input_chars=_number("HUB_MAX_INPUT_CHARS", 4000),
+        max_messages_per_session=_number("HUB_MAX_MESSAGES_PER_SESSION", 20),
+        max_messages_per_day=_number("HUB_MAX_MESSAGES_PER_DAY", 300),
+        stock_daily_cap=_number("HUB_STOCK_DAILY_CAP", 20),
+    )

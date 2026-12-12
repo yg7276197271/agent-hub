@@ -1,0 +1,44 @@
+# Agent Hub
+
+Three small LangGraph agents behind one Streamlit app:
+
+| Page | What it does |
+| --- | --- |
+| RAG PDF Chat | Upload one PDF (max 5 MB, 60 pages) and ask about it |
+| Tools Chat | Web search, stock price, calculator |
+| MCP Math Demo | Math tools served over the Model Context Protocol (stdio) |
+
+Each visitor's chat and PDF are private to their browser session and kept only in memory. Every message passes one guard (`core/guard.py`) that enforces input length, a per-visit and a daily message cap, and step limits. Tools are read-only and come from an allowlist (`core/tools_registry.py`).
+
+## Run locally
+
+```powershell
+python -m venv .venv
+.venv\Scripts\python -m pip install -r requirements.txt
+copy .streamlit\secrets.toml.example .streamlit\secrets.toml   # then add your keys
+.venv\Scripts\python -m streamlit run app.py
+```
+
+Tests (no network or API key needed): `pip install -r requirements-dev.txt` then `pytest`.
+
+## Layout
+
+```
+app.py            home page
+pages/            Streamlit screens, one per agent (UI only)
+agents/<name>/    LangGraph graphs and tools (no Streamlit imports)
+core/             settings, guard, session, tool allowlist, tracing
+tests/
+```
+
+Layer rule: `pages` -> `agents` -> `core`; `core` never imports the layers above it (checked by a test).
+
+## Settings
+
+Keys are read only in `core/config.py` from Streamlit secrets or environment variables: `OPENAI_API_KEY`, `ALPHA_VANTAGE_API_KEY`, optional `LANGCHAIN_API_KEY` (LangSmith project "Agent Hub"). Limits can be overridden with `HUB_MAX_MESSAGES_PER_SESSION`, `HUB_MAX_MESSAGES_PER_DAY`, `HUB_MAX_INPUT_CHARS`, `HUB_STOCK_DAILY_CAP`.
+
+Never commit `.env` or `.streamlit/secrets.toml` (both are git-ignored).
+
+## Deploying
+
+See the architecture spine and runbook that accompany this repo. Before the link is shared publicly, use a dedicated OpenAI project key with a hard monthly spend limit.
