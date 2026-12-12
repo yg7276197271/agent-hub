@@ -5,6 +5,7 @@ import streamlit as st
 from langchain_core.messages import AIMessage, HumanMessage
 
 from core import memory, persistence
+from core.approval import pending_approval
 from core.config import Settings, get_settings
 from core.guard import GuardError, get_guard, run_turn
 from core.workflow import merge_update, run_workflow
@@ -104,7 +105,59 @@ def _load_saved_history(agent: str, graph) -> None:
             messages.append({"role": "user" if isinstance(m, HumanMessage) else "assistant", "content": m.content})
 
 
-def render_chat(*, agent: str, graph, mode: str, placeholder: str) -> None:
+def _stream_reply(events, messages: list) -> None:
+    """Show one assistant reply as it streams (with a status line for tool use) and keep it in the chat."""
+    tools_used: list[str] = []
+    with st.chat_message("assistant"):
+        box = {"status": None}
+
+        def answer_chunks():
+            for kind, payload in events:
+                if kind == "tool":
+                    tools_used.append(payload)
+                    label = f"🔧 Using `{payload}` …"
+                    if box["status"] is None:
+                        box["status"] = st.status(label, expanded=False)
+                    else:
+                        box["status"].update(label=label, state="running")
+                else:
+                    # Plain dollar amounts must not be read as LaTeX by st.markdown.
+                    yield payload.replace("$", "\\$")
+
+        answer = st.write_stream(answer_chunks())
+        if box["status"] is not None:
+            box["status"].update(label="✅ Tools finished", state="complete", expanded=False)
+    if answer:
+        messages.append({"role": "assistant", "content": answer, "tools": tools_used})
+
+
+def _approval_card(agent: str, graph, request: dict, messages: list, settings: Settings) -> None:
+    """The pause for a decision: nothing happens until the visitor clicks Approve or Decline."""
+    with st.container(border=True):
+        st.markdown(f"**✋ Approval needed**  \n{request.get('question', 'Approve this action?')}")
+        st.caption("This is a practice order: nothing is bought and no money is involved.")
+        approve, decline = st.columns(2)
+        choice = "yes" if approve.button("Approve", type="primary", key=f"approve-{agent}") else None
+        choice = choice or ("no" if decline.button("Decline", key=f"decline-{agent}") else None)
+    if choice is None:
+        return
+    events = run_turn(
+        graph,
+        agent=agent,
+        session_id=session_id(),
+        thread_id=thread_id(agent),
+        text="",
+        mode="stream",
+        visitor_id=owner_id() if settings.memory_enabled else None,
+        resume=choice,
+    )
+    messages.append({"role": "user", "content": "✅ Approved" if choice == "yes" else "❌ Declined"})
+    _stream_reply(events, messages)
+    st.rerun()
+
+
+def render_chat(*, agent: str, graph, mode: str, placeholder: str, approval: bool = False) -> None:
+    """The chat box. With `approval=True` the graph may pause for a yes or no (see core/approval.py)."""
     settings = get_settings()
     _load_saved_history(agent, graph)
     messages = history(agent)
@@ -117,7 +170,11 @@ def render_chat(*, agent: str, graph, mode: str, placeholder: str) -> None:
             else:
                 st.text(m["content"])
 
-    text = st.chat_input(placeholder)
+    pending = pending_approval(graph, thread_id(agent)) if approval else None
+    if pending:
+        _approval_card(agent, graph, pending, messages, settings)
+
+    text = st.chat_input(placeholder, disabled=bool(pending))
     if not text:
         return
     if len(messages) >= settings.max_thread_messages:
@@ -141,29 +198,9 @@ def render_chat(*, agent: str, graph, mode: str, placeholder: str) -> None:
     messages.append({"role": "user", "content": text})
     with st.chat_message("user"):
         st.text(text)
-
-    tools_used: list[str] = []
-    with st.chat_message("assistant"):
-        box = {"status": None}
-
-        def answer_chunks():
-            for kind, payload in events:
-                if kind == "tool":
-                    tools_used.append(payload)
-                    label = f"🔧 Using `{payload}` …"
-                    if box["status"] is None:
-                        box["status"] = st.status(label, expanded=False)
-                    else:
-                        box["status"].update(label=label, state="running")
-                else:
-                    # Plain dollar amounts must not be read as LaTeX by st.markdown.
-                    yield payload.replace("$", "\\$")
-
-        answer = st.write_stream(answer_chunks())
-        if box["status"] is not None:
-            box["status"].update(label="✅ Tools finished", state="complete", expanded=False)
-
-    messages.append({"role": "assistant", "content": answer, "tools": tools_used})
+    _stream_reply(events, messages)
+    if approval and pending_approval(graph, thread_id(agent)):
+        st.rerun()  # redraw so the approval card appears under the chat
 
 
 def workflow_sidebar(settings: Settings) -> None:

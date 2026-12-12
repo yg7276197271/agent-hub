@@ -13,6 +13,7 @@ from typing import Callable, Iterator
 
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langgraph.errors import GraphRecursionError
+from langgraph.types import Command
 
 from core.aio import run_async
 from core.config import Settings, get_settings
@@ -116,10 +117,8 @@ def _as_text(content) -> str:
     return ""
 
 
-def _stream_events(graph, text: str, config: dict) -> Iterator[Event]:
-    for chunk, _meta in graph.stream(
-        {"messages": [HumanMessage(content=text)]}, config=config, stream_mode="messages"
-    ):
+def _stream_events(graph, payload, config: dict) -> Iterator[Event]:
+    for chunk, _meta in graph.stream(payload, config=config, stream_mode="messages"):
         if isinstance(chunk, ToolMessage):
             yield ("tool", chunk.name or "tool")
         elif isinstance(chunk, AIMessage):
@@ -166,10 +165,21 @@ def run_turn(
     visitor_id: str | None = None,
     settings: Settings | None = None,
     guard: Guard | None = None,
+    resume: str | None = None,
 ) -> Iterator[Event]:
-    """Check every limit, then return the turn's events. Raises GuardError immediately."""
+    """Check every limit, then return the turn's events. Raises GuardError immediately.
+
+    `resume` ("yes" or "no") continues a turn that paused for the visitor's approval. It was already
+    counted when the turn started, so it is not counted again.
+    """
     s = settings or get_settings()
-    (guard or get_guard()).check_message(session_id, text)
+    if resume is not None:
+        if mode != "stream" or resume not in ("yes", "no"):
+            raise ValueError("resume must be 'yes' or 'no' and needs mode='stream'")
+        payload = Command(resume=resume)
+    else:
+        (guard or get_guard()).check_message(session_id, text)
+        payload = {"messages": [HumanMessage(content=text)]}
     config = {
         "configurable": {"thread_id": thread_id, "visitor_id": visitor_id},
         "recursion_limit": s.recursion_limit,
@@ -177,5 +187,5 @@ def run_turn(
         "tags": [agent],
         "metadata": {"session_id": session_id, "agent": agent},
     }
-    events = _async_events if mode == "async" else _stream_events
-    return _guarded(events(graph, text, config))
+    events = _async_events(graph, text, config) if mode == "async" else _stream_events(graph, payload, config)
+    return _guarded(events)

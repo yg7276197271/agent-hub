@@ -35,11 +35,14 @@ def build_react_graph(
     system_prompt: str,
     *,
     is_async: bool = False,
+    serial_tools: bool = False,
 ):
     def make_llm(**kw) -> ChatOpenAI:
         return ChatOpenAI(model=settings.model, api_key=settings.openai_api_key, **kw)
 
-    llm = make_llm(max_tokens=settings.max_tokens).bind_tools(tools)
+    # serial_tools: one tool call per model turn, so an approval pause never has to cover several at once.
+    bind_kw = {"parallel_tool_calls": False} if serial_tools else {}
+    llm = make_llm(max_tokens=settings.max_tokens).bind_tools(tools, **bind_kw)
     use_memory = settings.memory_enabled
     # "nostream" keeps this helper call out of the visible answer stream.
     extractor = (
