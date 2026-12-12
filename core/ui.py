@@ -2,13 +2,20 @@
 from __future__ import annotations
 
 import streamlit as st
-import streamlit.components.v1 as components
 from langchain_core.messages import AIMessage, HumanMessage
 
 from core import memory, persistence
 from core.config import Settings, get_settings
 from core.guard import GuardError, get_guard, run_turn
-from core.session import COOKIE, clear_chat, history, owner_id, session_id, thread_id, visitor_id
+from core.session import (
+    clear_chat,
+    history,
+    owner_id,
+    save_visitor_id_if_new,
+    session_id,
+    thread_id,
+    visitor_id,
+)
 from core.tracing import setup_tracing
 
 SLEEP_NOTE = (
@@ -25,14 +32,9 @@ def bootstrap() -> Settings:
     setup_tracing(settings)
     if settings.persistence_enabled:
         persistence.maybe_cleanup()
-        vid = visitor_id()
-        if st.session_state.pop("_hub_set_cookie", False):
-            # Ask the browser to remember its anonymous id so saved chats can be found again.
-            components.html(
-                "<script>var s=location.protocol==='https:'?'; Secure':'';"
-                f"document.cookie='{COOKIE}={vid}; max-age=31536000; path=/; SameSite=Lax'+s;</script>",
-                height=0,
-            )
+        if visitor_id() is None:
+            st.stop()  # the browser is still reporting its saved id; Streamlit reruns when it does
+        save_visitor_id_if_new()  # remember a new anonymous id in the browser for next time
     return settings
 
 
