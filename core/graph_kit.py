@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from typing import Annotated, TypedDict
 
-from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage, trim_messages
+from langchain_core.messages import BaseMessage, HumanMessage, RemoveMessage, SystemMessage, trim_messages
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import BaseTool
 from langchain_openai import ChatOpenAI
@@ -14,7 +14,7 @@ from langgraph.graph.message import add_messages
 from langgraph.prebuilt import ToolNode, tools_condition
 from langgraph.store.base import BaseStore
 
-from core import memory
+from core import memory, summary as summ
 from core.config import Settings
 from core.persistence import get_checkpointer, get_store
 
@@ -23,6 +23,7 @@ logger = logging.getLogger("hub.graph")
 
 class ChatState(TypedDict):
     messages: Annotated[list[BaseMessage], add_messages]
+    summary: str  # running summary of older messages; absent in chats saved before this existed
 
 
 def _visitor(config: RunnableConfig | None) -> str | None:
@@ -51,6 +52,9 @@ def build_react_graph(
         else None
     )
 
+    # Also "nostream": the summary text must never appear in the visitor's answer.
+    summarizer = make_llm(max_tokens=300).with_config(tags=["nostream"])
+
     def prompt_for(state: ChatState, config: RunnableConfig, store: BaseStore) -> list[BaseMessage]:
         notes = ""
         visitor = _visitor(config)
@@ -67,7 +71,7 @@ def build_react_graph(
             start_on="human",
             include_system=False,
         )
-        return [SystemMessage(content=system_prompt + notes), *window]
+        return [SystemMessage(content=system_prompt + notes + summ.notes_block(state.get("summary", ""))), *window]
 
     if is_async:
 
@@ -90,15 +94,39 @@ def build_react_graph(
                 logger.warning("could not save notes (%s)", type(exc).__name__)
         return {}
 
+    def summarize_node(state: ChatState):
+        """Past the trigger, fold older messages into the summary and drop them from the chat."""
+        messages = state["messages"]
+        if len(messages) <= settings.summary_trigger:
+            return {}
+        dropped, _kept = summ.split_for_summary(messages, settings.summary_keep)
+        removable = [m for m in dropped if m.id]
+        if not removable:
+            return {}
+        try:
+            reply = summarizer.invoke(
+                [
+                    SystemMessage(content=summ.SUMMARY_PROMPT),
+                    HumanMessage(content=summ.build_summary_prompt(state.get("summary", ""), dropped)),
+                ]
+            )
+            text = summ.clip_summary(reply.content, settings.summary_max_chars)
+        except Exception as exc:  # a failed summary must never break an answer; try again next turn
+            logger.warning("could not summarize (%s)", type(exc).__name__)
+            return {}
+        return {"summary": text, "messages": [RemoveMessage(id=m.id) for m in removable]}
+
     graph = StateGraph(ChatState)
     graph.add_node("chat_node", chat_node)
+    graph.add_node("summarize", summarize_node)
     graph.add_node("tools", ToolNode(tools))
     graph.add_edge(START, "chat_node")
     if use_memory:
         graph.add_node("remember", remember_node)
         graph.add_conditional_edges("chat_node", tools_condition, {"tools": "tools", END: "remember"})
-        graph.add_edge("remember", END)
+        graph.add_edge("remember", "summarize")
     else:
-        graph.add_conditional_edges("chat_node", tools_condition)
+        graph.add_conditional_edges("chat_node", tools_condition, {"tools": "tools", END: "summarize"})
+    graph.add_edge("summarize", END)
     graph.add_edge("tools", "chat_node")
     return graph.compile(checkpointer=get_checkpointer(), store=get_store())

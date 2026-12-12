@@ -26,6 +26,9 @@ class FakeChat:
         FakeChat.bind_kwargs = kw
         return self
 
+    def with_config(self, **kw):
+        return self
+
     def invoke(self, messages):
         return FakeChat.script.pop(0)
 

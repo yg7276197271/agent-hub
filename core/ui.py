@@ -100,6 +100,8 @@ def _load_saved_history(agent: str, graph) -> None:
     except Exception:
         return
     messages = history(agent)
+    if state.values.get("summary"):
+        messages.append({"role": "assistant", "content": "*Earlier messages in this chat were summarized to keep it short.*"})
     for m in state.values.get("messages", []):
         if isinstance(m, (HumanMessage, AIMessage)) and isinstance(m.content, str) and m.content:
             messages.append({"role": "user" if isinstance(m, HumanMessage) else "assistant", "content": m.content})

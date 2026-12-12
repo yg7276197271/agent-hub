@@ -61,6 +61,10 @@ class Settings:
     max_memory_chars: int = 200
     max_thread_messages: int = 100
     history_window: int = 20
+    # Summarizing memory: past this many messages, older ones become a short running summary.
+    summary_trigger: int = 12
+    summary_keep: int = 4
+    summary_max_chars: int = 1200
     chat_retention_days: int = 30
     memory_retention_days: int = 90
 

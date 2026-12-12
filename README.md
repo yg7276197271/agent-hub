@@ -18,6 +18,7 @@ Pages 4 to 6 are one-shot workflows, not chats: nothing is saved, and each run c
 
 - **Private per visitor.** Each visitor's chat and PDF are separate from everyone else's.
 - **Memory (optional).** By default chats live only in memory. If `DATABASE_URL` is set, chats (short-term memory, via a LangGraph checkpointer) and short facts the visitor shares (long-term notes, which they can view and delete) are saved in Postgres for a limited time (chats 30 days, notes 90). They are tied to an anonymous id kept in the browser's local storage, so a different browser starts fresh. A chat paused on an approval is saved too, so a reload keeps the Approve card.
+- **Long chats stay short.** Past 12 messages the chat agents fold older messages into a short running summary (about 150 words) and keep the last few verbatim, so cost stays flat and early topics are not forgotten (`core/summary.py`, ported from `5_stm_summarization`). The summary is background for the model, never shown as part of an answer, and a reloaded chat shows a note that earlier messages were summarized.
 - **One guard.** Every message or run passes `core/guard.py`, which enforces input length, a per-visit and a daily message cap, and step limits. Resuming a paused approval is not counted again.
 - **Safe tools.** Tools come from a read-only allowlist (`core/tools_registry.py`). The one exception is the Approval Chat's `purchase_stock`: it only simulates an order and cannot return without the visitor's yes.
 

@@ -118,7 +118,9 @@ def _as_text(content) -> str:
 
 
 def _stream_events(graph, payload, config: dict) -> Iterator[Event]:
-    for chunk, _meta in graph.stream(payload, config=config, stream_mode="messages"):
+    for chunk, meta in graph.stream(payload, config=config, stream_mode="messages"):
+        if "nostream" in (meta or {}).get("tags", []):
+            continue  # helper model calls (notes, summaries) are not part of the visible answer
         if isinstance(chunk, ToolMessage):
             yield ("tool", chunk.name or "tool")
         elif isinstance(chunk, AIMessage):
