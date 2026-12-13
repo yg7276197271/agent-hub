@@ -11,9 +11,9 @@ Eight small LangGraph agents behind one Streamlit app. Each one is a pattern fro
 | 5 | Review Reply | Routes a customer review by sentiment, diagnoses negatives, drafts a reply (from `7_review_reply_workflow`) | Conditional routing | No |
 | 6 | Post Writer | A writer and a critic loop up to 3 rounds on a short post (from `8_X_post_generator`) | Evaluate-and-improve loop | No |
 | 7 | Approval Chat | A practice stock desk: the graph pauses for your Approve or Decline before a simulated order, nothing is bought (from `chatbot_with_hitl.py`) | Human in the loop (`interrupt`) | Chat, and a pending approval |
-| 8 | Blog Writer | Decides whether to search the web, outlines a post, writes 3 to 5 sections in parallel, offers a Markdown download (from `blog-writing-agent-main`, without its images) | Orchestrator and workers (`Send`) | No |
+| 8 | Blog Writer | Decides whether to search the web, outlines a post, writes 3 to 5 sections in parallel, adds up to 2 diagrams (`gpt-image-2`), offers a download (from `blog-writing-agent-main`) | Orchestrator and workers (`Send`) | No |
 
-Pages 4 to 6 and 8 are one-shot workflows, not chats: nothing is saved, and each run counts like one message against the same limits (`core/workflow.py`). A blog makes many model calls, so it also has its own caps: 1 per visit and 10 a day, and 30 web searches a day. Without a search key, or when searches fail or run out, the blog is written without sources and says so.
+Pages 4 to 6 and 8 are one-shot workflows, not chats: nothing is saved, and each run counts like one message against the same limits (`core/workflow.py`). A blog makes many model calls, so it also has its own caps: 1 per visit and 10 a day, 30 web searches a day and 20 diagrams a day. Without a search key, or when searches fail or run out, the blog is written without sources and says so.
 
 ## How it behaves
 
@@ -48,7 +48,7 @@ Layer rule: `pages` -> `agents` -> `core`; `core` never imports the layers above
 
 ## Settings
 
-Keys are read only in `core/config.py` from Streamlit secrets or environment variables: `OPENAI_API_KEY`, `ALPHA_VANTAGE_API_KEY`, optional `DATABASE_URL` (Postgres; enables saved chats and notes), optional `LANGCHAIN_API_KEY` (LangSmith project "Agent Hub"), optional `TAVILY_API_KEY` (web research for the Blog Writer). Limits can be overridden with `HUB_MAX_MESSAGES_PER_SESSION`, `HUB_MAX_MESSAGES_PER_DAY`, `HUB_MAX_INPUT_CHARS`, `HUB_STOCK_DAILY_CAP`, `HUB_BLOG_RUNS_PER_DAY`, `HUB_TAVILY_DAILY_CAP`.
+Keys are read only in `core/config.py` from Streamlit secrets or environment variables: `OPENAI_API_KEY`, `ALPHA_VANTAGE_API_KEY`, optional `DATABASE_URL` (Postgres; enables saved chats and notes), optional `LANGCHAIN_API_KEY` (LangSmith project "Agent Hub"), optional `TAVILY_API_KEY` (web research for the Blog Writer). Limits can be overridden with `HUB_MAX_MESSAGES_PER_SESSION`, `HUB_MAX_MESSAGES_PER_DAY`, `HUB_MAX_INPUT_CHARS`, `HUB_STOCK_DAILY_CAP`, `HUB_BLOG_RUNS_PER_DAY`, `HUB_TAVILY_DAILY_CAP`, `HUB_BLOG_MAX_IMAGES` (0 turns diagrams off), `HUB_BLOG_IMAGE_DAILY_CAP`.
 
 Never commit `.env` or `.streamlit/secrets.toml` (both are git-ignored).
 

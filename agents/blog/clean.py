@@ -37,6 +37,19 @@ def clean(text: str, allowed_urls: set[str]) -> str:
     return map_prose(text, scrub)
 
 
+def split_images(text: str, files: dict) -> list[tuple[str, str]]:
+    """For display: ("text", markdown) and ("image", file name) parts, in order."""
+    parts, last = [], 0
+    for match in re.finditer(r"!\[[^\]]*\]\((images/diagram_\d+\.png)\)", text):
+        if match.group(1) not in files:
+            continue
+        parts.append(("text", text[last : match.start()]))
+        parts.append(("image", match.group(1)))
+        last = match.end()
+    parts.append(("text", text[last:]))
+    return [(kind, value) for kind, value in parts if kind == "image" or value.strip()]
+
+
 def escape_dollars(text: str) -> str:
     """For display only: plain dollar amounts must not render as LaTeX."""
     return map_prose(text, lambda part: part.replace("$", "\\$"))

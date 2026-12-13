@@ -65,6 +65,9 @@ class Settings:
     blog_runs_per_session: int = 1
     blog_runs_per_day: int = 10
     tavily_daily_cap: int = 30
+    image_model: str = "gpt-image-2"
+    blog_max_images: int = 2  # 0 turns diagrams off
+    blog_image_daily_cap: int = 20
 
     # Persistence and long-term memory (AD-12). Off unless a database address is configured.
     database_url: str = field(default="", repr=False)
@@ -103,6 +106,8 @@ def get_settings() -> Settings:
         tavily_api_key=_secret("TAVILY_API_KEY"),
         blog_runs_per_day=_number("HUB_BLOG_RUNS_PER_DAY", 10),
         tavily_daily_cap=_number("HUB_TAVILY_DAILY_CAP", 30),
+        blog_max_images=_number("HUB_BLOG_MAX_IMAGES", 2),
+        blog_image_daily_cap=_number("HUB_BLOG_IMAGE_DAILY_CAP", 20),
         max_input_chars=_number("HUB_MAX_INPUT_CHARS", 4000),
         max_messages_per_session=_number("HUB_MAX_MESSAGES_PER_SESSION", 20),
         max_messages_per_day=_number("HUB_MAX_MESSAGES_PER_DAY", 300),
