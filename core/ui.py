@@ -67,9 +67,20 @@ def _memory_panel(settings: Settings) -> None:
             st.rerun()
 
 
+def _counter_text(settings: Settings) -> str:
+    return f"Messages left this visit: **{get_guard().remaining(session_id())}** of {settings.max_messages_per_session}"
+
+
+def _refresh_counter() -> None:
+    """Redraw the sidebar counter after a turn (the sidebar is drawn before the chat runs)."""
+    slot = st.session_state.get("_hub_counter_slot")
+    if slot is not None:
+        slot.caption(_counter_text(get_settings()))
+
+
 def sidebar_info(agent: str, settings: Settings) -> None:
-    left = get_guard().remaining(session_id())
-    st.sidebar.caption(f"Messages left this visit: **{left}** of {settings.max_messages_per_session}")
+    st.session_state["_hub_counter_slot"] = slot = st.sidebar.empty()
+    slot.caption(_counter_text(settings))
     if st.sidebar.button("Clear this chat", use_container_width=True):
         clear_chat(agent)
         st.rerun()
@@ -197,6 +208,7 @@ def render_chat(*, agent: str, graph, mode: str, placeholder: str, approval: boo
         st.warning(refusal.message)
         return
 
+    _refresh_counter()  # run_turn has just counted this message
     messages.append({"role": "user", "content": text})
     with st.chat_message("user"):
         st.text(text)
