@@ -8,7 +8,7 @@ st.set_page_config(page_title="Agent Hub", page_icon="🤖")
 
 def home() -> None:
     st.title("Agent Hub")
-    st.write("Seven small AI agents built with LangGraph. Pick one from the sidebar or the cards below.")
+    st.write("Eight small AI agents built with LangGraph. Pick one from the sidebar or the cards below.")
 
     st.page_link("pages/1_RAG_PDF_Chat.py", label="📄 RAG PDF Chat: upload a PDF and ask about it")
     st.page_link("pages/2_Tools_Chat.py", label="🔧 Tools Chat: web search, stock price, calculator")
@@ -17,6 +17,7 @@ def home() -> None:
     st.page_link("pages/5_Review_Reply.py", label="💬 Review Reply Assistant: routes by sentiment, then drafts a reply")
     st.page_link("pages/6_Post_Writer.py", label="🐦 Post Writer: a writer and a critic improve a post in a loop")
     st.page_link("pages/7_Approval_Chat.py", label="✋ Approval Chat: the assistant pauses for your yes or no before a practice order")
+    st.page_link("pages/8_Blog_Writer.py", label="📰 Blog Writer: searches, outlines and writes sections in parallel")
 
     st.info(SLEEP_NOTE)
     settings = get_settings()
@@ -39,5 +40,6 @@ pages = [
     st.Page("pages/5_Review_Reply.py", title="Review Reply", icon="💬", url_path="Review_Reply"),
     st.Page("pages/6_Post_Writer.py", title="Post Writer", icon="🐦", url_path="Post_Writer"),
     st.Page("pages/7_Approval_Chat.py", title="Approval Chat", icon="✋", url_path="Approval_Chat"),
+    st.Page("pages/8_Blog_Writer.py", title="Blog Writer", icon="📰", url_path="Blog_Writer"),
 ]
 st.navigation(pages).run()

@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import logging
 import threading
+from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from typing import Callable, Iterator
 
@@ -35,6 +36,15 @@ def _utc_today() -> date:
     return datetime.now(timezone.utc).date()
 
 
+@dataclass(frozen=True)
+class RunLimit:
+    """Extra caps for an agent whose single run is expensive (AD-13)."""
+
+    name: str
+    per_session: int
+    per_day: int
+
+
 class Quota:
     """A daily counter, used for the stock lookups (AD-8)."""
 
@@ -59,13 +69,16 @@ class Guard:
         self._lock = threading.Lock()
         self._per_session: dict[str, int] = {}
         self._uploads: dict[str, int] = {}
+        self._runs: dict[tuple[str, str], int] = {}  # (run name, session id)
+        self._day_runs: dict[str, int] = {}
         self._day, self._day_count = today(), 0
 
     def _roll_day(self) -> None:
         if self._today() != self._day:
             self._day, self._day_count = self._today(), 0
+            self._day_runs = {}
 
-    def check_message(self, session_id: str, text: str) -> None:
+    def check_message(self, session_id: str, text: str, run_limit: RunLimit | None = None) -> None:
         if not text or not text.strip():
             raise GuardError("Please type a message.")
         if len(text) > self._s.max_input_chars:
@@ -81,6 +94,16 @@ class Guard:
                 )
             if self._day_count >= self._s.max_messages_per_day:
                 raise GuardError("The demo has reached its daily limit. Please try again tomorrow.")
+            if run_limit:  # checked before anything is counted, so a refusal costs nothing
+                run_key = (run_limit.name, session_id)
+                if self._runs.get(run_key, 0) >= run_limit.per_session:
+                    raise GuardError(
+                        f"This demo allows {run_limit.per_session} {run_limit.name} per visit. Please come back later."
+                    )
+                if self._day_runs.get(run_limit.name, 0) >= run_limit.per_day:
+                    raise GuardError(f"Today's {run_limit.name} limit is used up. Please try again tomorrow.")
+                self._runs[run_key] = self._runs.get(run_key, 0) + 1
+                self._day_runs[run_limit.name] = self._day_runs.get(run_limit.name, 0) + 1
             self._per_session[session_id] = self._per_session.get(session_id, 0) + 1
             self._day_count += 1
 
@@ -91,6 +114,13 @@ class Guard:
                     f"This demo allows {self._s.max_pdf_uploads_per_session} PDF uploads per visit."
                 )
             self._uploads[session_id] = self._uploads.get(session_id, 0) + 1
+
+    def runs_left(self, session_id: str, limit: RunLimit) -> int:
+        with self._lock:
+            self._roll_day()
+            visit = limit.per_session - self._runs.get((limit.name, session_id), 0)
+            day = limit.per_day - self._day_runs.get(limit.name, 0)
+            return max(0, min(visit, day))
 
     def remaining(self, session_id: str) -> int:
         with self._lock:

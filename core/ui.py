@@ -7,7 +7,7 @@ from langchain_core.messages import AIMessage, HumanMessage
 from core import memory, persistence
 from core.approval import pending_approval
 from core.config import Settings, get_settings
-from core.guard import GuardError, get_guard, run_turn
+from core.guard import GuardError, RunLimit, get_guard, run_turn
 from core.workflow import merge_update, run_workflow
 from core.session import (
     clear_chat,
@@ -217,13 +217,13 @@ def render_chat(*, agent: str, graph, mode: str, placeholder: str, approval: boo
         st.rerun()  # redraw so the approval card appears under the chat
 
 
-def workflow_sidebar(settings: Settings) -> None:
+def workflow_sidebar(settings: Settings, max_chars: int | None = None) -> None:
     """Sidebar for the one-shot workflow pages: no chat history, nothing is stored."""
     left = get_guard().remaining(session_id())
     st.sidebar.caption(f"Runs left this visit: **{left}** of {settings.max_messages_per_session}")
     st.sidebar.caption(
         "Your text is sent to OpenAI to get the result. Nothing is stored after your visit. "
-        f"Each run counts like one chat message. Input is limited to {settings.max_input_chars:,} characters."
+        f"Each run counts like one chat message. Input is limited to {max_chars or settings.max_input_chars:,} characters."
     )
     st.sidebar.caption(SLEEP_NOTE)
 
@@ -232,7 +232,16 @@ def _show(text: str) -> str:
     return str(text).replace("$", "\\$")  # plain dollar amounts must not render as LaTeX
 
 
-def run_workflow_ui(graph, *, agent: str, guard_text: str, inputs: dict, step_labels: dict, settings: Settings) -> None:
+def run_workflow_ui(
+    graph,
+    *,
+    agent: str,
+    guard_text: str,
+    inputs: dict,
+    step_labels: dict,
+    settings: Settings,
+    run_limit: RunLimit | None = None,
+) -> None:
     """Run a one-shot graph, show each step as it finishes, and keep the result for reruns.
 
     `step_labels` maps a node name to a function that turns that node's output into one line.
@@ -240,7 +249,8 @@ def run_workflow_ui(graph, *, agent: str, guard_text: str, inputs: dict, step_la
     key = f"_hub_wf_{agent}"
     try:
         updates = run_workflow(
-            graph, agent=agent, session_id=session_id(), guard_text=guard_text, inputs=inputs, settings=settings
+            graph, agent=agent, session_id=session_id(), guard_text=guard_text, inputs=inputs, settings=settings,
+            run_limit=run_limit,
         )
     except GuardError as refusal:
         st.warning(refusal.message)

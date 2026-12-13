@@ -11,7 +11,7 @@ from typing import Iterator
 from langgraph.errors import GraphRecursionError
 
 from core.config import Settings, get_settings
-from core.guard import Guard, get_guard
+from core.guard import Guard, RunLimit, get_guard
 
 logger = logging.getLogger("hub.workflow")
 
@@ -50,13 +50,14 @@ def run_workflow(
     inputs: dict,
     settings: Settings | None = None,
     guard: Guard | None = None,
+    run_limit: RunLimit | None = None,
 ) -> Iterator[Update]:
     """Check the limits on `guard_text` (the visitor's own words), then stream node updates.
 
     Raises GuardError immediately, before any model call.
     """
     s = settings or get_settings()
-    (guard or get_guard()).check_message(session_id, guard_text)
+    (guard or get_guard()).check_message(session_id, guard_text, run_limit)
     config = {
         "recursion_limit": s.recursion_limit,
         "run_name": f"hub_{agent}_run",
